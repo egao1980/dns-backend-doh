@@ -4,7 +4,7 @@
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "dns-protocol" "0.3.0")
-               "http-protocol"
+               (:version "http-protocol" "0.5.5")
                (:version "http-backend-async" "0.5.0")
                "event-backend-libuv"
                "http2"

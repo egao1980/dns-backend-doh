@@ -221,7 +221,6 @@ conditions."
                (let ((client (%client resolver authenticate)))
                  (http:request method url
                              :client client
-                             :backend (http-protocol:http-client-backend client)
                              :headers headers
                              :content (and (eq method :post) wire)
                              :timeout timeout
