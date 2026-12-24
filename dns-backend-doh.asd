@@ -1,9 +1,9 @@
 (defsystem "dns-backend-doh"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "DNS over HTTPS (RFC 8484) for dns-protocol: POST and GET application/dns-message over http-backend-async on libuv, HTTP/2, auth headers, mutual TLS, own CA, SPKI pins, bootstrap addresses, EDNS padding"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "dns-protocol" "0.3.0")
+  :depends-on ((:version "dns-protocol" "0.9.0")
                (:version "http-protocol" "0.5.5")
                (:version "http-backend-async" "0.5.0")
                "event-backend-libuv"

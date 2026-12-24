@@ -56,6 +56,7 @@ or a `doh-server` (`make-doh-server`).
 | `:padding` | query padding block, default 128 (RFC 7830 / 8467); NIL for none |
 | `:privacy` | `:strict` (default) or `:opportunistic` |
 | `:fallback` | plain resolver for opportunistic mode |
+| `:cache` | `nil` (default), `t` or a `dns-protocol:dns-cache`: dns-protocol's answer cache *(0.2.0)* |
 | `:timeout`, `:attempts`, `:lifetime`, `:rotate`, `:search`, `:ndots` | as `dns-protocol:server-resolver` |
 
 Queries go out with id 0 (RFC 8484 §4.1, friendlier to HTTP caches); the
@@ -81,7 +82,7 @@ dns-protocol's:
   `dns-timeout`.
 
 Each failed exchange is announced with `dns-exchange-failed` (restart
-`try-next-server`); when every server failed, `dns-no-nameservers` lists them.
+`try-next-server`, `retry-exchange`, `use-value`); when every server failed, `dns-no-nameservers` lists them.
 
 ## Tests
 
@@ -101,8 +102,9 @@ Live queries to Cloudflare and Quad9 (POST and GET) only with
 ## Not yet
 
 - Oblivious DoH (RFC 9230), DNS over QUIC (RFC 9250), DDR discovery (RFC 9462).
-- HTTP caching of answers by `cache-control`.
+- `cache-control: max-age` capping the answer cache's lifetime (RFC 8484 §5.1, #5).
 
 ## Changes
 
+- 0.2.0: `:cache` (#5); no `:backend` next to `:client`, http-protocol 0.5.5 and dns-protocol 0.9.0 floors (#1).
 - 0.1.0: first release.

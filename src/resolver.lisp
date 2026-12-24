@@ -100,7 +100,7 @@ DNS (GET), or without DNS (POST). Only the dns variable is expanded, as
                                                   pins headers token (http-version :auto)
                                                   (padding 128) (privacy :strict) fallback
                                                   (timeout 5) (attempts 2) lifetime rotate
-                                                  search (ndots 1))
+                                                  search (ndots 1) cache)
   "A DOH-RESOLVER over SERVERS: URLs (\"https://dns.example/dns-query\" or a
 URI template), lists (url :addresses (\"192.0.2.1\") :pins (…) :headers (…)
 :method :get :token \"…\"), or DOH-SERVERs. PINS, HEADERS and TOKEN apply to
@@ -108,8 +108,9 @@ servers without their own. METHOD :POST (default) or :GET. CA-FILE: trust
 these CAs instead of the OS store. CERTIFICATE / KEY / PASSWORD: a client
 certificate. HTTP-VERSION :AUTO (HTTP/2 when offered), :HTTP/1.1 or :HTTP/2.
 PADDING: query block size (RFC 8467; NIL: none). PRIVACY :STRICT (default)
-or :OPPORTUNISTIC with an optional plain FALLBACK (see SERVER-RESOLVER)."
-  (declare (ignore padding privacy fallback timeout attempts lifetime rotate search ndots))
+or :OPPORTUNISTIC with an optional plain FALLBACK (see SERVER-RESOLVER).
+CACHE: NIL (default), T (a fresh DNS-CACHE) or a DNS-CACHE to share."
+  (declare (ignore padding privacy fallback timeout attempts lifetime rotate search ndots cache))
   (check-type method (member :get :post))
   (let ((servers (mapcar (lambda (spec)
                            (let ((s (%server spec)))
