@@ -144,6 +144,20 @@
             (ok (equal '("192.0.2.1") (addresses (resolve "a.test" :a :resolver r)))))
           (ok (typep (first seen) 'dns-error) (format nil "~a" seen)))))))
 
+(deftest answer-cache
+  (testing "#5: :cache reaches dns-protocol's answer cache"
+    (with-doh-server (ts)
+      (with-resolver (r (list (local-server ts)) :cache t)
+        (ok (typep (resolver-cache r) 'dns-cache))
+        (ok (equal '("192.0.2.1") (addresses (resolve "a.test" :a :resolver r))))
+        (ok (equal '("192.0.2.1") (addresses (resolve "a.test" :a :resolver r))))
+        (ok (= 1 (dns-cache-hits (resolver-cache r))))
+        (ok (= 1 (dns-cache-misses (resolver-cache r)))))))
+  (testing "no cache by default"
+    (with-doh-server (ts)
+      (with-resolver (r (list (local-server ts)))
+        (ok (null (resolver-cache r)))))))
+
 (defclass plain-resolver (dns-resolver)
   ((asked :initform 0 :accessor plain-asked)))
 
