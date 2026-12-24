@@ -19,7 +19,7 @@
   :in-order-to ((test-op (test-op "dns-backend-doh/tests"))))
 
 (defsystem "dns-backend-doh/tests"
-  :depends-on ("dns-backend-doh" "rove" "bordeaux-threads"
+  :depends-on ("dns-backend-doh" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") "bordeaux-threads"
                "http-server-protocol" (:version "http-server-backend-hunchentoot" "0.5.0")
                "http-server-backend-http2" "usocket")
   :pathname "tests"
