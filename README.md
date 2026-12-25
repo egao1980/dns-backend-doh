@@ -75,7 +75,7 @@ or a `doh-server` (`make-doh-server`).
 | `:padding` | query padding block, default 128 (RFC 7830 / 8467); NIL for none |
 | `:privacy` | `:strict` (default) or `:opportunistic` |
 | `:fallback` | plain resolver for opportunistic mode |
-| `:cache` | `nil` (default), `t` or a `dns-protocol:dns-cache`: dns-protocol's answer cache *(0.2.0)* |
+| `:cache` | `nil` (default), `t` or a `dns-protocol:dns-cache`: dns-protocol's answer cache *(0.2.0)*; an answer is kept no longer than its HTTP freshness: `max-age` less `Age`, not at all for `no-store`, `no-cache` or `max-age=0` (RFC 8484 §5.1) *(0.3.1)* |
 | `:timeout`, `:attempts`, `:lifetime`, `:rotate`, `:search`, `:ndots` | as `dns-protocol:server-resolver` |
 
 Queries go out with id 0 (RFC 8484 §4.1, friendlier to HTTP caches); the
@@ -110,7 +110,7 @@ Hunchentoot (mutual TLS through `:ssl-client-ca`) and on the HTTP/2 backend,
 with a test CA in `tests/certs/`. Covered: POST and GET, URI templates, id 0,
 padding on the wire, keep-alive and HTTP/2 reuse, token (401 without),
 content type, 404, wrong name, untrusted CA, pins, mutual TLS, failover from
-a dead server, strict and opportunistic mode, search list, designated
+a dead server, strict and opportunistic mode, search list, answer cache and HTTP max-age, designated
 resolvers (verified, wrong IP, opportunistic).
 
 dnspython's DoH client (`uv run --with dnspython[doh] --with h2`) queries
@@ -122,10 +122,10 @@ Live queries to Cloudflare and Quad9 (POST and GET) only with
 ## Not yet
 
 - Oblivious DoH (RFC 9230), DNS over QUIC (RFC 9250).
-- `cache-control: max-age` capping the answer cache's lifetime (RFC 8484 §5.1, #5).
 
 ## Changes
 
+- 0.3.1: the answer cache honours `cache-control` (`max-age`, `Age`, `no-store`, `no-cache`) through dns-protocol's `resolver-response-lifetime` (#5); dns-protocol 0.12.0 floor.
 - 0.3.0: `make-designated-resolver` for `doh-designation`, `:certificate-address` (#7); dns-protocol 0.11.0, cl-stack-ssl 3.5.9.23 floors.
 - 0.2.0: `:cache` (#5); no `:backend` next to `:client`, http-protocol 0.5.5 and dns-protocol 0.9.0 floors (#1).
 - 0.1.0: first release.

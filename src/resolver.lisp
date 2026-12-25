@@ -246,9 +246,39 @@ address must list it, and the key of a server with pins must be one of them."
                             (eql (dns-question-type a) (dns-question-type b))))
                      q r)))))
 
+;;; --- HTTP freshness (RFC 8484 §5.1) ---------------------------------------
+
+(defun %directives (value)
+  "Cache-Control VALUE → a list of (NAME . ARGUMENT-OR-NIL), names downcased."
+  (loop for part in (uiop:split-string (or value "") :separator ",")
+        for item = (string-trim '(#\Space #\Tab) part)
+        for eq = (position #\= item)
+        unless (zerop (length item))
+          collect (cons (string-downcase (string-trim '(#\Space #\Tab) (subseq item 0 (or eq (length item)))))
+                        (and eq (string-trim '(#\Space #\Tab #\") (subseq item (1+ eq)))))))
+
+(defun %seconds (text)
+  (and text (every #'digit-char-p text) (plusp (length text)) (parse-integer text)))
+
+(defun %freshness (response)
+  "Seconds RESPONSE stays fresh for an HTTP cache: max-age less Age, 0 for
+no-store or no-cache, NIL when the server gives no max-age."
+  (let ((directives (%directives (http:response-header response :cache-control))))
+    (cond ((or (assoc "no-store" directives :test #'string=)
+               (assoc "no-cache" directives :test #'string=))
+           0)
+          (t
+           (let ((max-age (%seconds (cdr (assoc "max-age" directives :test #'string=)))))
+             (and max-age
+                  (max 0 (- max-age (or (%seconds (http:response-header response :age)) 0)))))))))
+
+(defvar *freshness* nil
+  "Inside RESOLVER-QUERY on a DOH-RESOLVER: a box whose cdr is an alist of
+(response . freshness seconds) for the answers of that query.")
+
 (defun %http-exchange (resolver server wire timeout authenticate)
-  "One HTTP request → the response octets. HTTP failures become dns-protocol
-conditions."
+  "One HTTP request → the response octets and their HTTP freshness (see
+%FRESHNESS). HTTP failures become dns-protocol conditions."
   (let* ((method (or (doh-server-method server) (doh-resolver-method resolver)))
          (headers (append (list (cons "accept" *content-type*))
                           (and (eq method :post) (list (cons "content-type" *content-type*)))
@@ -296,19 +326,37 @@ conditions."
       (error 'dns-http-error :server server :status status :content-type content-type
                              :message "the body is not application/dns-message"))
     (let ((body (http:response-body response)))
-      (coerce body '(simple-array (unsigned-byte 8) (*))))))
+      (values (coerce body '(simple-array (unsigned-byte 8) (*)))
+              (%freshness response)))))
 
 (defmethod resolver-exchange ((r doh-resolver) server query &key timeout (authenticate t))
   ;; RFC 8484 §4.1: id 0, so the same query caches the same in HTTP
   (let ((q (copy-dns-message query)))
     (setf (dns-message-id q) 0)
-    (let* ((octets (%http-exchange r server (encode-message q)
-                                   (or timeout (resolver-timeout r)) authenticate))
-           (response (decode-message octets)))
-      (unless (%matches-p q response)
-        (error 'dns-format-error :message "response does not match the query"))
-      (setf (dns-message-id response) (dns-message-id query))
-      response)))
+    (multiple-value-bind (octets freshness)
+        (%http-exchange r server (encode-message q)
+                        (or timeout (resolver-timeout r)) authenticate)
+      (let ((response (decode-message octets)))
+        (unless (%matches-p q response)
+          (error 'dns-format-error :message "response does not match the query"))
+        (setf (dns-message-id response) (dns-message-id query))
+        (when (and *freshness* freshness)
+          (push (cons response freshness) (cdr *freshness*)))
+        response))))
+
+(defmethod resolver-query :around ((r doh-resolver) message)
+  (declare (ignore message))
+  (let ((*freshness* (list :freshness)))
+    (call-next-method)))
+
+(defmethod resolver-response-lifetime ((r doh-resolver) query response lifetime)
+  "RFC 8484 §5.1: keep an answer no longer than its HTTP freshness."
+  (declare (ignore query))
+  (let ((fresh (cdr (assoc response (cdr *freshness*) :test #'eq)))
+        (next (call-next-method)))
+    (cond ((null fresh) next)
+          ((or (null next) (<= fresh 0)) nil)
+          (t (min fresh next)))))
 
 (unless http-backend-async:*event-backend-maker*
   (setf http-backend-async:*event-backend-maker* #'event-backend-libuv:make-libuv-backend))

@@ -158,6 +158,31 @@
       (with-resolver (r (list (local-server ts)))
         (ok (null (resolver-cache r)))))))
 
+(defun cached-ttls (&rest server-options)
+  "TTLs of a.test's A answer from the server, then from the cache; hits; size."
+  (let ((ts (apply #'start-doh-server server-options)))
+    (unwind-protect
+         (with-resolver (r (list (local-server ts)) :cache t)
+           (list (mapcar #'record-ttl (resolve "a.test" :a :resolver r))
+                 (mapcar #'record-ttl (resolve "a.test" :a :resolver r))
+                 (dns-cache-hits (resolver-cache r))
+                 (dns-cache-size (resolver-cache r))))
+      (stop-doh-server ts))))
+
+(deftest-parametrize http-max-age
+    ((options expected)
+     :ids ("below-ttl" "quoted" "age" "above-ttl" "none" "zero" "no-store" "no-cache")
+     ('(:cache-control "max-age=5") '((60) (5) 1 1))
+     ('(:cache-control "public, max-age=\"20\"") '((60) (20) 1 1))
+     ('(:cache-control "max-age=30" :age 25) '((60) (5) 1 1))
+     ('(:cache-control "max-age=300") '((60) (60) 1 1))
+     ('(:cache-control nil) '((60) (60) 1 1))
+     ('(:cache-control "max-age=0") '((60) (60) 0 0))
+     ('(:cache-control "no-store") '((60) (60) 0 0))
+     ('(:cache-control "no-cache, max-age=60") '((60) (60) 0 0)))
+  (testing "#5: the cache keeps an answer no longer than its HTTP freshness"
+    (ok (equal expected (apply #'cached-ttls options)))))
+
 (defclass plain-resolver (dns-resolver)
   ((asked :initform 0 :accessor plain-asked)))
 

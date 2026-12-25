@@ -27,7 +27,9 @@
 (defstruct (doh-test-server (:conc-name ts-))
   server port log (lock (bt:make-lock "doh test server"))
   (requests '())                        ; plists, newest first
-  token)
+  token
+  (cache-control "max-age=60")          ; the Cache-Control answers carry
+  age)                                  ; the Age header, or NIL
 
 (defun ts-note (ts plist)
   (bt:with-lock-held ((ts-lock ts)) (push plist (ts-requests ts))))
@@ -65,16 +67,19 @@
             ((null wire) '(400 (:content-type "text/plain") ("no dns")))
             (t
              (let ((query (decode-message wire)))
-               (list 200 (list :content-type "application/dns-message"
-                               :cache-control "max-age=60")
+               (list 200 (list* :content-type "application/dns-message"
+                                :cache-control (ts-cache-control ts)
+                                (and (ts-age ts) (list :age (princ-to-string (ts-age ts)))))
                      (encode-message (zone-answer query)))))))))
 
 (defun %free-port ()
   (let ((s (usocket:socket-listen "127.0.0.1" 0 :reuse-address t)))
     (prog1 (usocket:get-local-port s) (usocket:socket-close s))))
 
-(defun start-doh-server (&key token client-ca http2 (cert "server.crt") (key "server.key"))
-  (let* ((ts (make-doh-test-server :token token :log (make-string-output-stream)))
+(defun start-doh-server (&key token client-ca http2 (cert "server.crt") (key "server.key")
+                           (cache-control "max-age=60") age)
+  (let* ((ts (make-doh-test-server :token token :log (make-string-output-stream)
+                                   :cache-control cache-control :age age))
          (router (srv:make-router))
          (port (%free-port)))
     (srv:add-route router "/dns-query" (%dns-app ts) :method '(:get :post))
