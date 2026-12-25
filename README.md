@@ -43,6 +43,25 @@ or a `doh-server` (`make-doh-server`).
   DER octets; it matches
   `openssl x509 -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`.
 - `:method`: `:post` or `:get` for this server.
+- `:certificate-address`: an IP the certificate must also list as an IP
+  address entry (the URL's host is still checked) *(0.3.0)*.
+
+## Designated resolvers (DDR, RFC 9462)
+
+`dns-protocol:make-designated-resolver` on a `doh-designation` (from
+`discover-designated-resolvers` or `make-ddr-resolver`) gives a
+`doh-resolver` for `designation-url`, dialled at `designation-addresses` *(0.3.0)*:
+
+- `:verified`: privacy `:strict` whatever `:privacy` says; the certificate
+  must list the plain resolver's IP (`designation-resolver-address`), else
+  `dns-tls-authentication-error` and nothing is sent.
+- `:opportunistic`: privacy `:opportunistic`, dialled at the plain resolver's
+  IP only; a failed check goes on with a `dns-privacy-downgrade`.
+- Other keys go to `make-doh-resolver` (`:ca-file`, `:method`, `:timeout`…).
+
+```lisp
+(make-ddr-resolver plain "192.168.1.1")   ; DoH when the network designates it
+```
 
 ## Options (`make-doh-resolver`)
 
@@ -91,7 +110,8 @@ Hunchentoot (mutual TLS through `:ssl-client-ca`) and on the HTTP/2 backend,
 with a test CA in `tests/certs/`. Covered: POST and GET, URI templates, id 0,
 padding on the wire, keep-alive and HTTP/2 reuse, token (401 without),
 content type, 404, wrong name, untrusted CA, pins, mutual TLS, failover from
-a dead server, strict and opportunistic mode, search list.
+a dead server, strict and opportunistic mode, search list, designated
+resolvers (verified, wrong IP, opportunistic).
 
 dnspython's DoH client (`uv run --with dnspython[doh] --with h2`) queries
 the same server over HTTP/1.1 and HTTP/2.
@@ -101,10 +121,11 @@ Live queries to Cloudflare and Quad9 (POST and GET) only with
 
 ## Not yet
 
-- Oblivious DoH (RFC 9230), DNS over QUIC (RFC 9250), DDR discovery (RFC 9462).
+- Oblivious DoH (RFC 9230), DNS over QUIC (RFC 9250).
 - `cache-control: max-age` capping the answer cache's lifetime (RFC 8484 §5.1, #5).
 
 ## Changes
 
+- 0.3.0: `make-designated-resolver` for `doh-designation`, `:certificate-address` (#7); dns-protocol 0.11.0, cl-stack-ssl 3.5.9.23 floors.
 - 0.2.0: `:cache` (#5); no `:backend` next to `:client`, http-protocol 0.5.5 and dns-protocol 0.9.0 floors (#1).
 - 0.1.0: first release.

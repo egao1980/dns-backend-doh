@@ -22,19 +22,27 @@ still goes in SNI, the certificate check and the Host header.")
    (headers :initarg :headers :initform '() :reader doh-server-headers
             :documentation "Extra request headers, an alist (API keys, tokens).")
    (method :initarg :method :initform nil :reader doh-server-method
-           :documentation ":POST, :GET, or NIL for the resolver's."))
+           :documentation ":POST, :GET, or NIL for the resolver's.")
+   (certificate-address :initarg :certificate-address :initform nil
+                        :reader doh-server-certificate-address
+                        :documentation "An IP address (text) the certificate must
+also list as an IP address entry, the URL's host still checked: the plain
+resolver's IP of a verified DDR designation (RFC 9462 §4.2). NIL: no such check."))
   (:documentation "One DNS over HTTPS server."))
 
 (defmethod print-object ((s doh-server) stream)
   (print-unreadable-object (s stream :type t)
     (format stream "~a~@[ via ~{~a~^, ~}~]" (doh-server-url s) (doh-server-addresses s))))
 
-(defun make-doh-server (url &key addresses pins headers method token)
-  "A DOH-SERVER for URL. TOKEN adds Authorization: Bearer TOKEN to HEADERS."
+(defun make-doh-server (url &key addresses pins headers method token certificate-address)
+  "A DOH-SERVER for URL. TOKEN adds Authorization: Bearer TOKEN to HEADERS.
+CERTIFICATE-ADDRESS: an IP address the certificate must list too (see
+DOH-SERVER-CERTIFICATE-ADDRESS)."
   (check-type url string)
   (unless (string-equal "https://" url :end2 (min 8 (length url)))
     (error 'dns-syntax-error :message (format nil "DoH needs an https URL: ~a" url)))
   (check-type method (member nil :get :post))
+  (check-type certificate-address (or null string))
   (make-instance 'doh-server
                  :url url
                  :addresses (if (listp addresses) addresses (list addresses))
@@ -44,7 +52,8 @@ still goes in SNI, the certificate check and the Host header.")
                                        (list (cons "authorization"
                                                    (http:make-secret
                                                     (format nil "Bearer ~a" token))))))
-                 :method method))
+                 :method method
+                 :certificate-address certificate-address))
 
 (defun %server (spec)
   (etypecase spec
@@ -123,7 +132,8 @@ CACHE: NIL (default), T (a fresh DNS-CACHE) or a DNS-CACHE to share."
                                                           (make-doh-server (doh-server-url s)
                                                                            :headers headers
                                                                            :token token)))
-                                            :method (doh-server-method s))))
+                                            :method (doh-server-method s)
+                                            :certificate-address (doh-server-certificate-address s))))
                          (if (listp servers) servers (list servers)))))
     (apply #'make-instance 'doh-resolver
            :servers servers :method method :ca-file ca-file :certificate certificate
@@ -132,6 +142,27 @@ CACHE: NIL (default), T (a fresh DNS-CACHE) or a DNS-CACHE to share."
                  unless (member k '(:method :ca-file :certificate :key :password :pins
                                     :headers :token :http-version))
                    append (list k v)))))
+
+(defmethod make-designated-resolver ((d doh-designation) &rest keys &key privacy
+                                     &allow-other-keys)
+  "A DOH-RESOLVER for D (RFC 9462): DESIGNATION-URL, dialled at
+DESIGNATION-ADDRESSES (NIL: the URL's host is resolved). :VERIFIED: privacy
+:STRICT whatever PRIVACY says, and the certificate must list
+DESIGNATION-RESOLVER-ADDRESS. :OPPORTUNISTIC: privacy :OPPORTUNISTIC, same
+checks, a DNS-PRIVACY-DOWNGRADE when they fail. Other KEYS go to
+MAKE-DOH-RESOLVER."
+  (declare (ignore privacy))
+  (let ((server (make-doh-server (designation-url d)
+                                 :addresses (mapcar #'ip-protocol:ip-string
+                                                    (designation-addresses d))
+                                 :certificate-address (ip-protocol:ip-string
+                                                       (designation-resolver-address d)))))
+    (apply #'make-doh-resolver (list server)
+           :privacy (ecase (designation-mode d)
+                      (:verified :strict)
+                      (:opportunistic :opportunistic))
+           (loop for (k v) on keys by #'cddr
+                 unless (eq k :privacy) append (list k v)))))
 
 (defun close-doh-resolver (resolver)
   "Drop RESOLVER's HTTP clients and free its TLS context."
@@ -165,15 +196,23 @@ CACHE: NIL (default), T (a fresh DNS-CACHE) or a DNS-CACHE to share."
           collect (cons (%host s) (doh-server-addresses s))))
 
 (defun %pin-check (resolver)
-  "The :TLS-PEER-CHECK: the key of a server with pins must be one of them."
+  "The :TLS-PEER-CHECK: the certificate of a server with a certificate
+address must list it, and the key of a server with pins must be one of them."
   (lambda (der host)
-    (let ((pins (loop for s in (resolver-servers resolver)
-                      when (string-equal host (%host s))
-                        append (doh-server-pins s))))
-      (when pins
-        (let ((actual (certificate-der-spki-pin der)))
-          (unless (member actual pins :test #'string=)
-            (error 'dns-tls-pin-error :server host :pins pins :actual actual)))))))
+    (let ((servers (remove-if-not (lambda (s) (string-equal host (%host s)))
+                                  (resolver-servers resolver))))
+      (dolist (s servers)
+        (let ((ip (doh-server-certificate-address s)))
+          (when (and ip
+                     (not (handler-case (cl-stack-ssl:certificate-names-host-p der ip)
+                            (cl-stack-ssl:ssl-verify-error () nil))))
+            (error 'dns-tls-authentication-error
+                   :server s :message (format nil "certificate does not list ~A" ip)))))
+      (let ((pins (loop for s in servers append (doh-server-pins s))))
+        (when pins
+          (let ((actual (certificate-der-spki-pin der)))
+            (unless (member actual pins :test #'string=)
+              (error 'dns-tls-pin-error :server host :pins pins :actual actual))))))))
 
 (defun %client (resolver authenticate)
   "The resolver's HTTP client (one checks the server, one does not)."
