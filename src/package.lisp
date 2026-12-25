@@ -7,6 +7,6 @@
    ;; resolver
    #:doh-resolver #:make-doh-resolver #:close-doh-resolver #:doh-query-url
    ;; pins
-   #:spki-pin #:certificate-der-spki-pin))
+   #:spki-pin #:certificate-der-spki-pin #:doh-server-certificate-address))
 
 (in-package #:dns-backend-doh)
